@@ -69,9 +69,38 @@ def extract_region_lines(text: str, regions: list[str]) -> list[str]:
     ]
     result    =    []
     for    line    in    lines:
-        excluded_text = " ".join(re.findall(r"\(([^)]*제외[^)]*)\)", line))
-        cleaned    =    re.sub(r"\([^)]*제외[^)]*\)",    "",    line)
-        if    any(r    in    cleaned    for    r    in    regions) or ("전남광주통합시" in cleaned and not any(r in excluded_text for r in regions)):
+        excluded_parts = []
+        cleaned = line
+        while True:
+            groups = []
+            stack = []
+            for index, char in enumerate(cleaned):
+                if char == "(":
+                    stack.append(index)
+                elif char == ")" and stack:
+                    groups.append((stack.pop(), index))
+            exclusion = None
+            for start, end in sorted(groups):
+                content = cleaned[start + 1:end]
+                depth = 0
+                top_chars = []
+                for char in content:
+                    if char == "(":
+                        depth += 1
+                    elif char == ")":
+                        depth -= 1
+                    elif depth == 0:
+                        top_chars.append(char)
+                if "제외" in "".join(top_chars):
+                    exclusion = (start, end, content)
+                    break
+            if exclusion is None:
+                break
+            excluded_parts.append(exclusion[2])
+            cleaned = cleaned[:exclusion[0]] + cleaned[exclusion[1] + 1:]
+        excluded_text = " ".join(excluded_parts)
+        cleaned = cleaned.strip()
+        if    any(r    in    cleaned    for    r    in    regions) or (re.search(r"전남광주통합시(?!\s*\()", cleaned) and not any(r in excluded_text for r in regions)):
             result.append(line)
     return    result
 
