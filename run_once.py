@@ -1,10 +1,11 @@
 import json
 import os
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
-import time
+
 KMA_API_KEY = os.getenv("KMA_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -60,7 +61,11 @@ def extract_region_lines(text: str, regions: list[str]) -> list[str]:
     """줄 단위로 쪼개서 대상 지역(곡성)이 포함된 줄만 추출"""
     if not text:
         return []
-    lines = [line.strip() for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
+    lines = [
+        line.strip()
+        for line in text.replace("\r\n", "\n").split("\n")
+        if line.strip()
+    ]
     return [line for line in lines if any(r in line for r in regions)]
 
 
@@ -79,8 +84,21 @@ def main() -> None:
         "toTmFc": now_kst.strftime("%Y%m%d"),
     }
 
-    res = requests.get(KMA_API_URL, params=params, timeout=20)
-    res.raise_for_status()
+    res = None
+    last_err = None
+    for attempt in range(1, 4):
+        try:
+            res = requests.get(KMA_API_URL, params=params, timeout=30)
+            res.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            last_err = exc
+            if attempt < 3:
+                time.sleep(5)
+
+    if res is None:
+        raise RuntimeError(f"기상청 API 연결 실패 (3회 재시도): {last_err}")
+
     try:
         data = res.json()
     except ValueError as exc:
@@ -119,7 +137,6 @@ def main() -> None:
         if alert_id in sent_ids:
             continue
 
-        # 핵심: t2(발효구역)와 t6(요약)에서 '곡성'이 들어간 줄만 정확히 추출
         area_lines = extract_region_lines(area, TARGET_REGIONS)
         summary_lines = extract_region_lines(summary, TARGET_REGIONS)
 
