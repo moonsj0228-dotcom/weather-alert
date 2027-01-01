@@ -39,7 +39,7 @@ jobs:
       - name: Run single-shot alert check
         env:
           KMA_API_KEY: ${{ secrets.KMA_API_KEY }}
-           SAFETYDATA_API_KEY:  ${{secrets.SAFETYDATA_API_KEY }}
+         SAFETYDATA_API_KEY:  ${{secrets.SAFETYDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성' }}
