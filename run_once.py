@@ -56,6 +56,14 @@ def send_telegram(text: str) -> bool:
     return True
 
 
+def extract_region_lines(text: str, regions: list[str]) -> list[str]:
+    """줄 단위로 쪼개서 대상 지역(곡성)이 포함된 줄만 추출"""
+    if not text:
+        return []
+    lines = [line.strip() for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
+    return [line for line in lines if any(r in line for r in regions)]
+
+
 def main() -> None:
     if not KMA_API_KEY:
         raise RuntimeError("KMA_API_KEY를 GitHub Secrets에 등록해 주세요.")
@@ -106,26 +114,29 @@ def main() -> None:
         title = str(item.get("t1", "")).strip()
         area = str(item.get("t2", "")).strip()
         summary = str(item.get("t6", "")).strip()
-        war_fc = str(item.get("warFc", "")).strip()
 
         alert_id = f"{tm_fc}_{tm_seq}"
         if alert_id in sent_ids:
             continue
 
-        searchable = f"{title}\n{area}\n{summary}\n{war_fc}"
-        matched = [r for r in TARGET_REGIONS if r in searchable]
-        if not matched:
+        # 핵심: t2(발효구역)와 t6(요약)에서 '곡성'이 들어간 줄만 정확히 추출
+        area_lines = extract_region_lines(area, TARGET_REGIONS)
+        summary_lines = extract_region_lines(summary, TARGET_REGIONS)
+
+        if not area_lines and not summary_lines:
             continue
 
         msg_lines = [
-            f"🚨 [기상특보] {', '.join(matched)}",
-            f"• {title or '기상특보 통보'}",
+            f"🚨 [기상특보] {', '.join(TARGET_REGIONS)}",
+            f"• 제목: {title or '기상특보 통보'}",
             f"• 시각: {tm_fc} (제{tm_seq}호)",
         ]
-        if area:
-            msg_lines.append(f"• 구역: {area}")
-        if summary:
-            msg_lines.append(f"• 요약: {summary}")
+        if area_lines:
+            msg_lines.append("• 해당 구역:")
+            msg_lines.extend([f"  - {line}" for line in area_lines])
+        if summary_lines:
+            msg_lines.append("• 해당 현황:")
+            msg_lines.extend([f"  - {line}" for line in summary_lines])
 
         if send_telegram("\n".join(msg_lines)):
             sent_ids.add(alert_id)
