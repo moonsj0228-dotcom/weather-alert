@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import time
 from datetime import datetime, timedelta
@@ -66,7 +67,12 @@ def extract_region_lines(text: str, regions: list[str]) -> list[str]:
         for line in text.replace("\r\n", "\n").split("\n")
         if line.strip()
     ]
-    return [line for line in lines if any(r in line for r in regions)]
+    result    =    []
+    for    line    in    lines:
+        cleaned    =    re.sub(r"\([^)]*제외\s*\)",    "",    line)
+        if    any(r    in    cleaned    for    r    in    regions):
+            result.append(line)
+    return    result
 
 
 def main() -> None:
