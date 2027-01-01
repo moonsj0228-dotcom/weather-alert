@@ -86,18 +86,18 @@ def main() -> None:
 
     res = None
     last_err = None
-    for attempt in range(1, 4):
+    for attempt in range(1, 6):
         try:
-            res = requests.get(KMA_API_URL, params=params, timeout=30)
+            res = requests.get(KMA_API_URL, params=params, timeout=(5,15))
             res.raise_for_status()
             break
         except requests.RequestException as exc:
             last_err = exc
-            if attempt < 3:
-                time.sleep(5)
+            if attempt < 5:
+                time.sleep((5,10,20,30)[attempt-1])
 
     if res is None:
-        raise RuntimeError(f"기상청 API 연결 실패 (3회 재시도): {type(last_err).__name__}")
+        raise RuntimeError(f"기상청 API 연결 실패 (5회 재시도): {type(last_err).__name__}")
 
     try:
         data = res.json()
