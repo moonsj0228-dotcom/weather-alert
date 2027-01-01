@@ -16,7 +16,7 @@ TARGET_REGIONS = [
 ]
 
 SENT_DB_PATH = Path("sent_alerts.json")
-KMA_API_URL = "http://apis.data.go.kr/1360000/WthrWrnInfoService/getWthrWrnMsg"
+KMA_API_URL = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getWthrWrnMsg"
 KST = ZoneInfo("Asia/Seoul")
 
 
@@ -53,7 +53,7 @@ def send_telegram(text: str) -> bool:
         timeout=15,
     )
     if not r.ok:
-        raise RuntimeError(f"텔레그램 발송 실패 ({r.status_code}): {r.text[:300]}")
+        raise RuntimeError(f"텔레그램 발송 실패 ({r.status_code})")
     return True
 
 
@@ -97,12 +97,12 @@ def main() -> None:
                 time.sleep(5)
 
     if res is None:
-        raise RuntimeError(f"기상청 API 연결 실패 (3회 재시도): {last_err}")
+        raise RuntimeError(f"기상청 API 연결 실패 (3회 재시도): {type(last_err).__name__}")
 
     try:
         data = res.json()
     except ValueError as exc:
-        raise RuntimeError(f"기상청 JSON 파싱 실패: {res.text[:300]}") from exc
+        raise RuntimeError(f"기상청 JSON 파싱 실패: {res.status_code}") from exc
 
     header = data.get("response", {}).get("header", {})
     code = header.get("resultCode")
