@@ -1,0 +1,54 @@
+name: Gokseong Weather Alert Monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gokseong-weather-alert
+  cancel-in-progress: false
+
+jobs:
+  check-alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run single-shot alert check
+        env:
+          KMA_API_KEY: ${{ secrets.KMA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성' }}
+        run: python run_once.py
+
+      - name: Commit updated sent_alerts.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+          git add -f sent_alerts.json
+          if git diff --staged --quiet; then
+            echo "No new alerts to record."
+          else
+            git commit -m "chore: update sent_alerts.json [skip ci]"
+            git push origin HEAD:main
+          fi
