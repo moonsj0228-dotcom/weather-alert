@@ -69,8 +69,9 @@ def extract_region_lines(text: str, regions: list[str]) -> list[str]:
     ]
     result    =    []
     for    line    in    lines:
-        cleaned    =    re.sub(r"\([^)]*제외\s*\)",    "",    line)
-        if    any(r    in    cleaned    for    r    in    regions):
+        excluded_text = " ".join(re.findall(r"\(([^)]*제외[^)]*)\)", line))
+        cleaned    =    re.sub(r"\([^)]*제외[^)]*\)",    "",    line)
+        if    any(r    in    cleaned    for    r    in    regions) or ("전남광주통합시" in cleaned and not any(r in excluded_text for r in regions)):
             result.append(line)
     return    result
 
