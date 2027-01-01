@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 KMA_API_KEY = os.getenv("KMA_API_KEY", "").strip()
+SAFETYDATA_API_KEY    =    os.getenv("SAFETYDATA_API_KEY",    "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 TARGET_REGIONS = [
@@ -18,6 +19,7 @@ TARGET_REGIONS = [
 
 SENT_DB_PATH = Path("sent_alerts.json")
 KMA_API_URL = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getWthrWrnMsg"
+DISASTER_API_URL    =    "https://www.safetydata.go.kr/V2/api/DSSP-IF-00247"
 KST = ZoneInfo("Asia/Seoul")
 
 
@@ -83,6 +85,7 @@ def extract_region_lines(text: str, regions: list[str]) -> list[str]:
             for start, end in sorted(groups):
                 content = cleaned[start + 1:end]
                 depth = 0
+               
                 top_chars = []
                 for char in content:
                     if char == "(":
@@ -143,9 +146,8 @@ def main() -> None:
     header = data.get("response", {}).get("header", {})
     code = header.get("resultCode")
     if code == "03":
-        save_sent_ids(load_sent_ids())
-        return
-    if code != "00":
+       items    =    []
+    if    code    not    in    ("00",    "03"):
         raise RuntimeError(f"기상청 API 오류 ({code}): {header.get('resultMsg')}")
 
     items = (
@@ -194,7 +196,96 @@ def main() -> None:
         if send_telegram("\n".join(msg_lines)):
             sent_ids.add(alert_id)
 
+    check_disaster_messages(sent_ids)
     save_sent_ids(sent_ids)
+
+def extract_disaster_items(data):
+    """응답 구조가 달라도 항목 목록을 방어적으로 추출한다."""
+    if isinstance(data, list):
+        dict_items = [item for item in data if isinstance(item, dict)]
+        if any("SN" in item or "MSG_CN" in item for item in dict_items):
+            return dict_items
+        for item in data:
+            extracted = extract_disaster_items(item)
+            if extracted:
+                return extracted
+        return []
+    if isinstance(data, dict):
+        if "SN" in data or "MSG_CN" in data:
+            return [data]
+        for key in ("body", "items", "item", "data", "result", "results", "list", "rows"):
+            if key in data:
+                extracted = extract_disaster_items(data[key])
+                if extracted:
+                    return extracted
+        for value in data.values():
+            if isinstance(value, (dict, list)):
+                extracted = extract_disaster_items(value)
+                if extracted:
+                    return extracted
+    return []
+
+
+def check_disaster_messages(sent_ids):
+    if not SAFETYDATA_API_KEY:
+        print("SAFETYDATA_API_KEY not set; skipping disaster message check.")
+        return
+    params = {
+        "serviceKey": SAFETYDATA_API_KEY,
+        "pageNo": 1,
+        "numOfRows": 100,
+        "returnType": "json",
+        "crtDt": datetime.now(KST).strftime("%Y%m%d"),
+    }
+    data = None
+    for attempt in range(3):
+        try:
+            res = requests.get(DISASTER_API_URL, params=params, timeout=(5, 15))
+            res.raise_for_status()
+            data = res.json()
+            break
+        except Exception as exc:
+            # URL·키·응답 본문이 노출되지 않도록 오류 종류만 기록
+            print(f"재난문자 API 오류 (시도 {attempt + 1}/3): {type(exc).__name__}")
+            if attempt < 2:
+                time.sleep([5, 10][attempt])
+    if data is None:
+        return
+    try:
+        items = extract_disaster_items(data)
+    except Exception as exc:
+        print(f"재난문자 응답 파싱 오류: {type(exc).__name__}")
+        return
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        region = str(item.get("RCPTN_RGN_NM") or "")
+        if not any(target in region for target in TARGET_REGIONS):
+            continue
+        sn = str(item.get("SN") or "").strip()
+        if not sn:
+            continue
+        alert_id = f"sms_{sn}"
+        if alert_id in sent_ids:
+            continue
+        step = str(item.get("EMRG_STEP_NM") or "").strip()
+        disaster_type = str(item.get("DST_SE_NM") or "").strip()
+        sent_at = str(item.get("CRT_DT") or "").strip()
+        message_text = str(item.get("MSG_CN") or "").strip()
+        text = (
+            "📩 [재난문자] 곡성\n"
+            f"단계/유형: {step} / {disaster_type}\n"
+            f"발송시각: {sent_at}\n\n"
+            f"{message_text}"
+        )
+        try:
+            sent = send_telegram(text)
+        except Exception as exc:
+            print(f"재난문자 전송 오류: {type(exc).__name__}")
+            continue
+        if sent:
+            sent_ids.add(alert_id)
+            print(f"재난문자 전송: {alert_id}")
 
 
 if __name__ == "__main__":
