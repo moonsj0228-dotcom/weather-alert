@@ -19,41 +19,43 @@ concurrency:
 jobs:
   check-alert:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 65
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install requests
 
-      - name: Run single-shot alert check
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run weather alert check
         env:
           KMA_API_KEY: ${{ secrets.KMA_API_KEY }}
           SAFETYDATA_API_KEY: ${{ secrets.SAFETYDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성' }}
+          TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성군,전라남도' }}
+          LOOP_MINUTES: ${{ github.event_name == 'schedule' && '55' || '0' }}
         run: python run_once.py
 
-      - name: Commit updated sent_alerts.json
+      - name: Commit sent_alerts.json if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase --autostash origin main
-          git add -f sent_alerts.json
-          if git diff --staged --quiet; then
-            echo "No new alerts to record."
-          else
-            git commit -m "chore: update sent_alerts.json [skip ci]"
-            git push origin HEAD:main
+          git add sent_alerts.json
+          if git diff --cached --quiet; then
+            echo "No changes to sent_alerts.json"
+            exit 0
           fi
+          git commit -m "chore: update sent_alerts.json [skip ci]"
+          git push
