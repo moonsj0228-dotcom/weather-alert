@@ -24,31 +24,34 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install dependencies
-        run: pip install requests
+        run: pip install -r requirements.txt
 
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Run weather alert check
+      - name: Run single-shot alert check
         env:
           KMA_API_KEY: ${{ secrets.KMA_API_KEY }}
-          SAFETYDATA_API_KEY: ${{ secrets.SAFETYDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성군,전라남도' }}
+          SAFETYDATA_API_KEY: ${{ secrets.SAFETYDATA_API_KEY }}
+          TARGET_REGIONS: ${{ vars.TARGET_REGIONS || '곡성' }}
           LOOP_MINUTES: ${{ github.event_name == 'schedule' && '55' || '0' }}
         run: python run_once.py
 
-      - name: Commit sent_alerts.json if changed
+      - name: Commit updated sent_alerts.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
